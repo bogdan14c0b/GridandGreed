@@ -1,0 +1,61 @@
+name: Construire IPA (Pentru Sideloadly)
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: 📥 Descarcă codul
+        uses: actions/checkout@v4
+
+      - name: 🚀 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 📦 Instalează dependențele
+        run: npm install
+
+      - name: 🏗️ Generează codul nativ iOS (Prebuild)
+        run: npx expo prebuild --platform ios --clean
+
+      - name: 🗺️ Setează calea către Node.js
+        run: |
+          cd ios
+          echo "export NODE_BINARY=$(command -v node)" > .xcode.env.local
+
+      - name: 🍎 Instalează CocoaPods
+        run: |
+          cd ios
+          pod install
+
+      - name: 🔨 Compilează aplicația (Bypass Semnătură)
+        run: |
+          cd ios
+          WORKSPACE=$(ls | grep .xcworkspace | head -1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Folosesc workspace: $WORKSPACE si scheme: $SCHEME"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -arch arm64 -derivedDataPath ./DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" clean build
+
+      - name: 📦 Împachetează în fișier .ipa cu Apple Ditto
+        run: |
+          cd ios
+          # 1. Găsim fișierul
+          APP_PATH=$(find ./DerivedData/Build/Products/Release-iphoneos -name "*.app" -type d | head -n 1)
+          echo "Am gasit aplicatia la: $APP_PATH"
+          
+          # 2. Creăm folderul Payload
+          mkdir Payload
+          
+          # 3. Copiem PERFECT aplicația folosind ditto
+          ditto "$APP_PATH" "Payload/$(basename "$APP_PATH")"
+          
+          # 4. Arhivăm PERFECT folderul Payload într-un .ipa folosind ditto
+          ditto -c -k --keepParent Payload app.ipa
+
+      - name: 📤 Salvează .ipa pentru Download
+        uses: actions/upload-artifact@v4
+        with:
+          name: GridGreed-Sideloadly-IPA
+          path: ios/app.ipa
